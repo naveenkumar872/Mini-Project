@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Hexagonal hive background -->
+  <polygon
+    points="32,2 58,17 58,47 32,62 6,47 6,17"
+    fill="#1a2b5e"
+  />
+  <!-- Inner honeycomb glow ring -->
+  <polygon
+    points="32,8 54,20 54,44 32,56 10,44 10,20"
+    fill="none"
+    stroke="#f5c842"
+    stroke-width="1.5"
+    opacity="0.5"
+  />
+  <!-- Honeycomb cells (mini hexagons) -->
+  <!-- Center hex -->
+  <polygon points="32,24 37,27 37,33 32,36 27,33 27,27" fill="#f5c842" opacity="0.9"/>
+  <!-- Top left -->
+  <polygon points="23,19 28,22 28,28 23,31 18,28 18,22" fill="#f5c842" opacity="0.4"/>
+  <!-- Top right -->
+  <polygon points="41,19 46,22 46,28 41,31 36,28 36,22" fill="#f5c842" opacity="0.4"/>
+  <!-- Bottom left -->
+  <polygon points="23,33 28,36 28,42 23,45 18,42 18,36" fill="#f5c842" opacity="0.4"/>
+  <!-- Bottom right -->
+  <polygon points="41,33 46,36 46,42 41,45 36,42 36,36" fill="#f5c842" opacity="0.4"/>
+  <!-- Graduation cap on center cell -->
+  <rect x="29" y="28.5" width="6" height="1.5" fill="#1a2b5e" rx="0.5"/>
+  <polygon points="32,26 36,28.5 32,31 28,28.5" fill="#1a2b5e"/>
+  <line x1="35.5" y1="28.5" x2="35.5" y2="32" stroke="#1a2b5e" stroke-width="1"/>
+</svg>
