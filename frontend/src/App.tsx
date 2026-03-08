@@ -43,8 +43,8 @@ const App = () => (
             <Route path="/dashboard" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
               <Route index element={<Navigate to="chat" replace />} />
               <Route path="chat" element={<ChatbotPage />} />
-              <Route path="logs" element={<QueryLogsPage />} />
               <Route path="policies" element={<PoliciesPage />} />
+              <Route path="logs" element={<AdminRoute><QueryLogsPage /></AdminRoute>} />
               <Route path="upload" element={<AdminRoute><AdminUploadPage /></AdminRoute>} />
             </Route>
             <Route path="*" element={<NotFound />} />

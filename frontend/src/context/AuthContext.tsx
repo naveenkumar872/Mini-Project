@@ -44,7 +44,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     setUser(newUser);
   };
 
-  const logout = () => setUser(null);
+  const logout = () => {
+    sessionStorage.removeItem("campushive_chat_messages");
+    setUser(null);
+  };
 
   return (
     <AuthContext.Provider value={{ user, login, logout, isAuthenticated: !!user }}>
