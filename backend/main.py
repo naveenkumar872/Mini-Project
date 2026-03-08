@@ -1,9 +1,12 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+
 from pydantic import BaseModel
 import boto3
+import json
 import os
 import uuid
+from datetime import datetime, timezone
 import weaviate
 import weaviate.classes as wvc
 from weaviate.classes.query import MetadataQuery
@@ -44,6 +47,7 @@ def get_weaviate_client() -> weaviate.WeaviateClient:
     return weaviate.connect_to_weaviate_cloud(
         cluster_url=WEAVIATE_URL,
         auth_credentials=wvc.init.Auth.api_key(WEAVIATE_API_KEY),
+        skip_init_checks=True,
     )
 
 
@@ -108,8 +112,10 @@ Your job is to answer student and staff questions accurately using ONLY the cont
 """
 
 class QueryRequest(BaseModel):
-    query:  str
-    hybrid: bool = True
+    query:      str
+    hybrid:     bool = True
+    user_email: str  = ""
+    user_role:  str  = ""
 
 
 @app.post("/query")
@@ -202,12 +208,119 @@ async def query_knowledge_base(req: QueryRequest):
     raw_score  = float(objects[0].metadata.score or 0.0)
     confidence = round(min(1.0, max(0.0, raw_score)), 3)
 
+    _save_log(req, answer, sources, confidence)
+
     return {
         "answer":     answer,
         "sources":    sources,
         "chunks":     chunk_previews,
         "confidence": confidence,
     }
+
+
+def _save_log(req: QueryRequest, answer: str, sources: list, confidence: float):
+    """Fire-and-forget: write one JSON log file to S3 logs/ prefix."""
+    try:
+        now     = datetime.now(timezone.utc)
+        log_key = f"logs/{now.strftime('%Y-%m-%dT%H-%M-%S')}_{str(uuid.uuid4())[:8]}.json"
+        payload = {
+            "timestamp":  now.isoformat(),
+            "user_email": req.user_email or "anonymous",
+            "user_role":  req.user_role  or "unknown",
+            "query":      req.query,
+            "answer":     answer,
+            "sources":    sources,
+            "confidence": confidence,
+        }
+        s3.put_object(
+            Bucket=BUCKET_NAME,
+            Key=log_key,
+            Body=json.dumps(payload, ensure_ascii=False),
+            ContentType="application/json",
+        )
+    except Exception:
+        pass  # Never let logging break the query response
+
+
+# ─── GET /logs ───────────────────────────────────────────────────────────────
+#  Admin: list all query logs from S3 logs/ prefix (newest first, max 200)
+# ─────────────────────────────────────────────────────────────────────────────
+@app.get("/logs")
+async def list_query_logs():
+    try:
+        keys   = []
+        kwargs = {"Bucket": BUCKET_NAME, "Prefix": "logs/"}
+        while True:
+            resp = s3.list_objects_v2(**kwargs)
+            for obj in resp.get("Contents", []):
+                if obj["Key"] != "logs/" and obj["Size"] > 0:
+                    keys.append(obj["Key"])
+            if resp.get("IsTruncated"):
+                kwargs["ContinuationToken"] = resp["NextContinuationToken"]
+            else:
+                break
+
+        # Newest first (filenames sort lexicographically by ISO timestamp)
+        keys.sort(reverse=True)
+        keys = keys[:200]
+
+        logs = []
+        for key in keys:
+            try:
+                obj  = s3.get_object(Bucket=BUCKET_NAME, Key=key)
+                data = json.loads(obj["Body"].read().decode("utf-8"))
+                logs.append(data)
+            except Exception:
+                pass  # Skip corrupt / unreadable entries
+
+        return {"logs": logs}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── GET /documents ──────────────────────────────────────────────────────────
+#  Lists all uploaded documents from S3 raw/ prefix
+# ─────────────────────────────────────────────────────────────────────────────
+@app.get("/documents")
+async def list_documents():
+    try:
+        items = []
+        kwargs = {"Bucket": BUCKET_NAME, "Prefix": "raw/"}
+
+        # Paginate through all results (S3 returns max 1000 per call)
+        while True:
+            response = s3.list_objects_v2(**kwargs)
+            for obj in response.get("Contents", []):
+                key      = obj["Key"]
+                size     = obj["Size"]
+
+                # Skip the folder placeholder entry itself ("raw/" key, 0 bytes)
+                if key == "raw/" or size == 0:
+                    continue
+
+                # Recover the original filename — stored as {uuid}_{original_name}
+                raw_name     = key.removeprefix("raw/")
+                parts        = raw_name.split("_", 1)
+                display_name = parts[1] if len(parts) == 2 else raw_name
+
+                items.append({
+                    "name":        display_name,
+                    "s3_key":      key,
+                    "size_bytes":  size,
+                    "uploaded_at": obj["LastModified"].isoformat(),
+                })
+
+            # Handle pagination
+            if response.get("IsTruncated"):
+                kwargs["ContinuationToken"] = response["NextContinuationToken"]
+            else:
+                break
+
+        # Newest first
+        items.sort(key=lambda x: x["uploaded_at"], reverse=True)
+        return {"documents": items}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ─── GET /health ─────────────────────────────────────────────────────────────
@@ -220,3 +333,4 @@ async def health():
         return {"status": "ok", "weaviate_ready": ready}
     except Exception as e:
         return {"status": "error", "detail": str(e)}
+
